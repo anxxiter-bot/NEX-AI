@@ -1,4 +1,3 @@
-
 name: Build NEX AI APK
 
 on:
@@ -9,32 +8,47 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
 
+      - name: Accept Android SDK Licenses
+        run: yes | sdkmanager --licenses
+
       - name: Extract NEX AI Project
         run: |
-          unzip NEX_AI_Project.zip -d project
+          unzip -o NEX_AI_Project.zip -d project
           find project -name gradlew -type f
 
       - name: Build APK
         run: |
+          set -e
           GRADLEW=$(find project -name gradlew -type f | head -n 1)
+
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: gradlew not found!"
+            exit 1
+          fi
+
           PROJECT_DIR=$(dirname "$GRADLEW")
           cd "$PROJECT_DIR"
+
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NEX-AI-APK
           path: project/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
