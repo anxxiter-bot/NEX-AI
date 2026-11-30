@@ -1,40 +1,40 @@
+
 name: Build NEX AI APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
 
+    steps:
       - name: Install Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Install Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Extract NEX AI Project
+        run: |
+          unzip NEX_AI_Project.zip -d project
+          find project -name gradlew -type f
 
       - name: Build APK
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-          unzip NEX_AI_Project.zip -d source
-          cd source/NEX_AI_Project
-          gradle --no-daemon assembleDebug
+          GRADLEW=$(find project -name gradlew -type f | head -n 1)
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NEX-AI-APK
-          path: source/NEX_AI_Project/app/build/outputs/apk/debug/app-debug.apk
+          path: project/**/build/outputs/apk/debug/*.apk
