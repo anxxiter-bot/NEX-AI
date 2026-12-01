@@ -8,45 +8,72 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Java
+      - name: Install Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Configure Android SDK
+      - name: Install Android SDK Command Line Tools
         run: |
-          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
-          echo "/usr/local/lib/android/sdk/cmdline-tools/16.0/bin" >> $GITHUB_PATH
-          echo "/usr/local/lib/android/sdk/platform-tools" >> $GITHUB_PATH
+          set -e
 
-      - name: Install SDK packages
+          export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O tools.zip
+          mkdir tools-temp
+          unzip -q tools.zip -d tools-temp
+
+          mkdir -p "$ANDROID_HOME/cmdline-tools/latest"
+          mv tools-temp/cmdline-tools/* "$ANDROID_HOME/cmdline-tools/latest/"
+
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+
+      - name: Install Android SDK
         run: |
-          sdkmanager --sdk_root="$ANDROID_HOME" \
+          set -e
+
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          test -f "$SDKMANAGER" || {
+            echo "sdkmanager missing!"
+            exit 1
+          }
+
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Extract Project
+      - name: Extract NEX AI Project
         run: |
+          set -e
+          test -f NEX_AI_Project.zip
           unzip -o NEX_AI_Project.zip -d project
-          find project -type f | head -100
 
       - name: Build APK
         run: |
           set -e
 
-          PROJECT_DIR=$(find project -name settings.gradle -o -name settings.gradle.kts | head -1 | xargs dirname)
+          PROJECT_DIR=$(find project \( -name settings.gradle -o -name settings.gradle.kts \) -type f -print -quit)
 
-          if [ -z "$PROJECT_DIR" ]; then
-            PROJECT_DIR=$(find project -name build.gradle -o -name build.gradle.kts | head -1 | xargs dirname)
+          if [ -n "$PROJECT_DIR" ]; then
+            PROJECT_DIR=$(dirname "$PROJECT_DIR")
+          else
+            PROJECT_DIR=$(find project \( -name build.gradle -o -name build.gradle.kts \) -type f -print -quit)
+            PROJECT_DIR=$(dirname "$PROJECT_DIR")
           fi
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Android project not found!"
+          if [ ! -d "$PROJECT_DIR" ]; then
+            echo "Android project not found in ZIP!"
             exit 1
           fi
 
@@ -56,12 +83,9 @@ jobs:
             chmod +x gradlew
             ./gradlew assembleDebug
           else
-            cd "$RUNNER_TEMP"
-            wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
-            unzip -q gradle-8.9-bin.zip
-            export PATH="$RUNNER_TEMP/gradle-8.9/bin:$PATH"
-            cd "$GITHUB_WORKSPACE/$PROJECT_DIR"
-            gradle assembleDebug
+            wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip -O gradle.zip
+            unzip -q gradle.zip -d "$RUNNER_TEMP/gradle"
+            "$RUNNER_TEMP/gradle/gradle-8.9/bin/gradle" assembleDebug
           fi
 
       - name: Upload APK
