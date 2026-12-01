@@ -1,3 +1,4 @@
+
 name: Build NEX AI APK
 
 on:
@@ -8,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install Java 17
@@ -17,76 +18,44 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install Android SDK Command Line Tools
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
         run: |
-          set -e
-
-          export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O tools.zip
-          mkdir tools-temp
-          unzip -q tools.zip -d tools-temp
-
-          mkdir -p "$ANDROID_HOME/cmdline-tools/latest"
-          mv tools-temp/cmdline-tools/* "$ANDROID_HOME/cmdline-tools/latest/"
-
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
-
-      - name: Install Android SDK
-        run: |
-          set -e
-
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          test -f "$SDKMANAGER" || {
-            echo "sdkmanager missing!"
-            exit 1
-          }
-
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
-
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract NEX AI Project
         run: |
-          set -e
-          test -f NEX_AI_Project.zip
           unzip -o NEX_AI_Project.zip -d project
+          echo "Searching for Gradle wrapper..."
+          find project -type f -name gradlew
 
       - name: Build APK
+        shell: bash
         run: |
           set -e
 
-          PROJECT_DIR=$(find project \( -name settings.gradle -o -name settings.gradle.kts \) -type f -print -quit)
+          GRADLEW=$(find project -type f -name gradlew | head -n 1)
 
-          if [ -n "$PROJECT_DIR" ]; then
-            PROJECT_DIR=$(dirname "$PROJECT_DIR")
-          else
-            PROJECT_DIR=$(find project \( -name build.gradle -o -name build.gradle.kts \) -type f -print -quit)
-            PROJECT_DIR=$(dirname "$PROJECT_DIR")
-          fi
-
-          if [ ! -d "$PROJECT_DIR" ]; then
-            echo "Android project not found in ZIP!"
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: gradlew not found in project ZIP"
             exit 1
           fi
 
+          PROJECT_DIR=$(dirname "$GRADLEW")
           cd "$PROJECT_DIR"
 
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip -O gradle.zip
-            unzip -q gradle.zip -d "$RUNNER_TEMP/gradle"
-            "$RUNNER_TEMP/gradle/gradle-8.9/bin/gradle" assembleDebug
-          fi
+          chmod +x gradlew
+
+          # Fix conflicting Android SDK environment paths
+          export ANDROID_HOME="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
