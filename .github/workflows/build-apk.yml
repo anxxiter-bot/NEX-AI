@@ -15,41 +15,50 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
 
       - name: Setup Android SDK
-        run: |
-          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
-          echo "/usr/local/lib/android/sdk/platform-tools" >> $GITHUB_PATH
-          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> $GITHUB_PATH
+        uses: android-actions/setup-android@v3
 
-      - name: Accept Android SDK licenses
+      - name: Install Android packages
         run: |
-          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract NEX AI Project
         run: |
           unzip -o NEX_AI_Project.zip -d project
-          find project -name gradlew -type f
+          echo "Project extracted"
+          find project -maxdepth 5 -type f | head -100
 
       - name: Build APK
         run: |
           set -e
 
-          GRADLEW=$(find project -name gradlew -type f | head -n 1)
+          PROJECT_DIR=$(find project -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -1 | xargs dirname)
 
-          if [ -z "$GRADLEW" ]; then
-            echo "ERROR: gradlew not found!"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Android Gradle project not found inside ZIP"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$GRADLEW")
           cd "$PROJECT_DIR"
 
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            echo "Gradle wrapper missing. Installing Gradle..."
+            cd "$RUNNER_TEMP"
+            wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
+            unzip -q gradle-8.9-bin.zip
+            export PATH="$RUNNER_TEMP/gradle-8.9/bin:$PATH"
+
+            cd "$GITHUB_WORKSPACE/$PROJECT_DIR"
+            gradle assembleDebug
+          fi
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: NEX-AI-APK
